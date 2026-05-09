@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   FlatList,
   Platform,
+  RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -28,8 +29,16 @@ export default function BoliScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { boliListings } = useBoli();
+  const { boliListings, refresh } = useBoli();
   const [activeFilter, setActiveFilter] = useState("all");
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
+  };
+
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
 
@@ -45,6 +54,43 @@ export default function BoliScreen() {
   return (
     <View style={[styles.root, { backgroundColor: colors.navy }]}>
       <StarryBackground />
+
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => item.id}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.gold}
+            colors={[colors.gold]}
+            progressBackgroundColor={colors.navyMid}
+          />
+        }
+        contentContainerStyle={{
+          padding: 20,
+          paddingTop: 180, // Offset for sticky header
+          paddingBottom: bottomPad + 80,
+          gap: 16,
+        }}
+        renderItem={({ item }) => (
+          <BoliCard
+            listing={item}
+            onPress={() => router.push(`/boli/${item.id}`)}
+          />
+        )}
+        ListHeaderComponent={
+          <View style={{ height: 20 }} />
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Feather name="box" size={48} color={colors.mutedForeground} />
+            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+              No auctions found for this category
+            </Text>
+          </View>
+        }
+      />
 
       <View style={[styles.stickyHeader, { paddingTop: topPad + 12, backgroundColor: colors.navy + "f5", borderBottomColor: colors.gold + "33" }]}>
         {/* Title row */}
@@ -102,38 +148,24 @@ export default function BoliScreen() {
           )}
         />
       </View>
-
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ padding: 20, paddingBottom: bottomPad + 90, gap: 16 }}
-        showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <BoliCard listing={item} onPress={() => router.push(`/boli/${item.id}`)} />
-        )}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Feather name="clock" size={44} color={colors.mutedForeground} />
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No auctions found</Text>
-            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-              Be the first to create a Boli listing!
-            </Text>
-            <TouchableOpacity
-              onPress={() => router.push("/boli/create")}
-              style={[styles.emptyBtn, { backgroundColor: colors.gold }]}
-            >
-              <Text style={[styles.emptyBtnText, { color: colors.navy }]}>Create Boli</Text>
-            </TouchableOpacity>
-          </View>
-        }
-      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  emptyContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 60,
+    gap: 12,
+  },
   stickyHeader: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
     paddingHorizontal: 20,
     borderBottomWidth: 1,
     gap: 12,

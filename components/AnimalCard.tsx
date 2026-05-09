@@ -28,7 +28,7 @@ interface AnimalCardProps {
 
 export function AnimalCard({ listing, onPress, compact }: AnimalCardProps) {
   const colors = useColors();
-  const { toggleFavorite, isFavorite } = useApp();
+  const { user, toggleFavorite, isFavorite } = useApp();
   const scale = useRef(new Animated.Value(1)).current;
   const favScale = useRef(new Animated.Value(1)).current;
   const isLiked = isFavorite(listing.id);
@@ -100,6 +100,8 @@ export function AnimalCard({ listing, onPress, compact }: AnimalCardProps) {
     camel: "Camel",
   };
 
+  const liveIsSellerVerified = listing.seller.id === user?.id ? user.isVerified : listing.isSellerVerified;
+
   return (
     <Animated.View style={{ transform: [{ scale }] }}>
       <TouchableOpacity
@@ -151,7 +153,7 @@ export function AnimalCard({ listing, onPress, compact }: AnimalCardProps) {
               </Text>
             </View>
           )}
-          {listing.isSellerVerified && (
+          {liveIsSellerVerified && (
             <View
               style={[
                 styles.verifiedBadge,
@@ -240,12 +242,6 @@ export function AnimalCard({ listing, onPress, compact }: AnimalCardProps) {
                 {listing.weight} kg
               </Text>
             </View>
-            {listing.isSellerVerified && (
-              <View style={[styles.verifiedInline, { backgroundColor: "#22C55E18", borderColor: "#22C55E55" }]}>
-                <Feather name="check-circle" size={10} color="#22C55E" />
-                <Text style={[styles.verifiedInlineText, { color: "#22C55E" }]}>Verified</Text>
-              </View>
-            )}
           </View>
         </View>
       </TouchableOpacity>

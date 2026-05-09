@@ -77,10 +77,33 @@ function ReviewCard({ review, isSellerView, onRespond }: {
           <Text style={[styles.sellerResponseText, { color: colors.foreground }]}>{review.seller_response}</Text>
         </View>
       ) : isSellerView ? (
-        <TouchableOpacity onPress={() => onRespond(review)} style={[styles.respondBtn, { borderColor: colors.teal + "60" }]}>
-          <Feather name="corner-down-right" size={14} color={colors.teal} />
-          <Text style={[styles.respondBtnText, { color: colors.teal }]}>Respond to review</Text>
-        </TouchableOpacity>
+        (() => {
+          const createdDate = new Date(review.created_at);
+          const now = new Date();
+          const diffDays = Math.floor((now.getTime() - createdDate.getTime()) / (1000 * 60 * 60 * 24));
+          const remainingDays = 7 - diffDays;
+
+          if (remainingDays > 0) {
+            return (
+              <View style={{ gap: 6 }}>
+                <TouchableOpacity onPress={() => onRespond(review)} style={[styles.respondBtn, { borderColor: colors.teal + "60" }]}>
+                  <Feather name="corner-down-right" size={14} color={colors.teal} />
+                  <Text style={[styles.respondBtnText, { color: colors.teal }]}>Respond to review</Text>
+                </TouchableOpacity>
+                <Text style={{ fontSize: 11, color: colors.mutedForeground, marginLeft: 4 }}>
+                  {remainingDays} day{remainingDays !== 1 ? "s" : ""} left to respond
+                </Text>
+              </View>
+            );
+          } else {
+            return (
+              <View style={[styles.respondBtn, { borderColor: colors.border, opacity: 0.5 }]}>
+                <Feather name="clock" size={14} color={colors.mutedForeground} />
+                <Text style={[styles.respondBtnText, { color: colors.mutedForeground }]}>Response window expired</Text>
+              </View>
+            );
+          }
+        })()
       ) : null}
     </View>
   );

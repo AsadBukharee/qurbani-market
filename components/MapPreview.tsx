@@ -1,16 +1,16 @@
 /**
- * MapPreview — lightweight OpenStreetMap tile viewer.
+ * MapPreview — interactive map using react-native-maps.
  *
- * Renders a 3×3 block of OSM raster tiles centered on (lat, lon), scaled
- * to fill the container, with a pin overlay sitting exactly on the
- * coordinate. Cross-platform (web / iOS / Android), no native modules,
- * no API key required.
- *
- * If lat/lon are missing, shows a friendly empty state.
+ * Features:
+ *  - Pan and zoom enabled
+ *  - Golden pin marker
+ *  - Auto-refreshes / animates to region after initial render
+ *  - Falls back to a static empty state when no coordinates
+ *  - On web: falls back to OpenStreetMap static tiles (react-native-maps is native-only)
  */
 import { Feather } from "@expo/vector-icons";
-import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { Image, Platform, StyleSheet, Text, View } from "react-native";
 
 interface Props {
   lat: number | null | undefined;
@@ -27,19 +27,17 @@ interface Props {
   emptyText?: string;
 }
 
-const Z = 14;
-const TILE = 256;
-
-function lonToWorldPx(lon: number, z: number) {
-  return ((lon + 180) / 360) * TILE * Math.pow(2, z);
-}
-function latToWorldPx(lat: number, z: number) {
-  const r = (lat * Math.PI) / 180;
-  return (
-    ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) *
-    TILE *
-    Math.pow(2, z)
-  );
+// Only import react-native-maps on native platforms
+let MapView: any = null;
+let Marker: any = null;
+if (Platform.OS !== "web") {
+  try {
+    const maps = require("react-native-maps");
+    MapView = maps.default;
+    Marker = maps.Marker;
+  } catch {
+    // Fallback if not available
+  }
 }
 
 export function MapPreview({
@@ -49,9 +47,9 @@ export function MapPreview({
   pinColor = "#C9A24C",
   bg = "#0B1E2D",
   radius = 14,
-  emptyText = "Tap “Use Current Location” to drop a pin",
+  emptyText = 'Tap "Use Current Location" to drop a pin',
 }: Props) {
-  const [containerW, setContainerW] = React.useState(0);
+  const mapRef = useRef<any>(null);
 
   const hasCoord =
     typeof lat === "number" &&
@@ -59,6 +57,25 @@ export function MapPreview({
     Number.isFinite(lat) &&
     Number.isFinite(lon);
 
+  // After the map renders, animate to the target region to force a tile refresh
+  useEffect(() => {
+    if (!hasCoord || !mapRef.current) return;
+    // Small delay to ensure the native map is ready for commands
+    const timer = setTimeout(() => {
+      mapRef.current?.animateToRegion(
+        {
+          latitude: lat as number,
+          longitude: lon as number,
+          latitudeDelta: 0.008,
+          longitudeDelta: 0.008,
+        },
+        400
+      );
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [lat, lon, hasCoord]);
+
+  // Empty state
   if (!hasCoord) {
     return (
       <View
@@ -74,98 +91,73 @@ export function MapPreview({
     );
   }
 
-  // SAFETY: hasCoord above guarantees both are real numbers.
-  const px = lonToWorldPx(lon as number, Z);
-  const py = latToWorldPx(lat as number, Z);
-  // Center tile (which tile contains the target point)
-  const cx = Math.floor(px / TILE);
-  const cy = Math.floor(py / TILE);
-  // Fractional position inside the center tile
-  const fx = px - cx * TILE;
-  const fy = py - cy * TILE;
+  // Web fallback — use static OpenStreetMap tiles centered on the pin
+  if (Platform.OS === "web" || !MapView) {
+    const Z = 15;
+    const lonN = lon as number;
+    const latN = lat as number;
+    const tileX = Math.floor(((lonN + 180) / 360) * Math.pow(2, Z));
+    const r = (latN * Math.PI) / 180;
+    const tileY = Math.floor(
+      ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * Math.pow(2, Z)
+    );
+    const tileUrl = `https://tile.openstreetmap.org/${Z}/${tileX}/${tileY}.png`;
 
-  // Need a width before we can size tiles
-  if (containerW === 0) {
     return (
       <View
         style={[
           styles.wrap,
           { height, backgroundColor: bg, borderRadius: radius },
         ]}
-        onLayout={(e) => setContainerW(e.nativeEvent.layout.width)}
-      />
+      >
+        <Image
+          source={{ uri: tileUrl }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+        />
+        <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
+          <Feather name="map-pin" size={28} color={pinColor} style={{ marginTop: -14 }} />
+        </View>
+        <View style={styles.webBadge}>
+          <Text style={styles.webBadgeText}>Preview</Text>
+        </View>
+      </View>
     );
   }
 
-  // Render a 3×3 grid of tiles. We compute a uniform `scale` so the grid
-  // covers the container in both axes (cover-fit), then translate it so
-  // the target point lands exactly at the center of the visible area.
-  const cols = 3;
-  const rows = 3;
-  const gridLogicalW = TILE * cols;
-  const gridLogicalH = TILE * rows;
-
-  // Inside the 3×3 grid, the target point is in the middle tile (offset 1,1).
-  const targetGX = TILE + fx;
-  const targetGY = TILE + fy;
-
-  const scale = Math.max(
-    containerW / gridLogicalW,
-    height / gridLogicalH,
-  );
-  const offsetX = containerW / 2 - targetGX * scale;
-  const offsetY = height / 2 - targetGY * scale;
-
-  const tiles: React.ReactNode[] = [];
-  for (let dy = 0; dy < rows; dy++) {
-    for (let dx = 0; dx < cols; dx++) {
-      const tx = cx + dx - 1;
-      const ty = cy + dy - 1;
-      // Guard against invalid tile coords (e.g. near the poles)
-      const maxTile = Math.pow(2, Z);
-      if (tx < 0 || ty < 0 || tx >= maxTile || ty >= maxTile) continue;
-      tiles.push(
-        <Image
-          key={`${tx}_${ty}`}
-          source={{
-            uri: `https://tile.openstreetmap.org/${Z}/${tx}/${ty}.png`,
-          }}
-          style={{
-            position: "absolute",
-            left: dx * TILE * scale + offsetX,
-            top: dy * TILE * scale + offsetY,
-            width: TILE * scale,
-            height: TILE * scale,
-          }}
-        />,
-      );
-    }
-  }
-
+  // Native — full interactive map
   return (
-    <View
-      style={[
-        styles.wrap,
-        { height, backgroundColor: bg, borderRadius: radius },
-      ]}
-      onLayout={(e) => setContainerW(e.nativeEvent.layout.width)}
-    >
-      {tiles}
-      {/* Pin: bottom-center of the icon sits on the target coord. */}
-      <View
-        style={{
-          position: "absolute",
-          left: containerW / 2 - 14,
-          top: height / 2 - 28,
+    <View style={[styles.wrap, { height, borderRadius: radius }]}>
+      <MapView
+        ref={mapRef}
+        style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+        initialRegion={{
+          latitude: lat as number,
+          longitude: lon as number,
+          latitudeDelta: 0.008,
+          longitudeDelta: 0.008,
         }}
-        pointerEvents="none"
+        mapType="standard"
+        showsUserLocation={false}
+        showsMyLocationButton={false}
+        zoomEnabled={true}
+        scrollEnabled={true}
+        rotateEnabled={false}
+        pitchEnabled={false}
+        toolbarEnabled={false}
+        loadingEnabled={true}
+        loadingIndicatorColor={pinColor}
+        loadingBackgroundColor={bg}
       >
-        <Feather name="map-pin" size={28} color={pinColor} />
-      </View>
-      {/* Tiny attribution chip — required by OSM tile policy. */}
-      <View style={styles.attribution} pointerEvents="none">
-        <Text style={styles.attributionText}>© OpenStreetMap</Text>
-      </View>
+        <Marker
+          coordinate={{
+            latitude: lat as number,
+            longitude: lon as number,
+          }}
+          pinColor={pinColor}
+          title="Animal Location"
+        />
+      </MapView>
     </View>
   );
 }
@@ -189,18 +181,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: "Inter_500Medium",
   },
-  attribution: {
+  webBadge: {
     position: "absolute",
-    right: 6,
-    bottom: 6,
-    backgroundColor: "rgba(0,0,0,0.55)",
+    right: 8,
+    bottom: 8,
+    backgroundColor: "rgba(0,0,0,0.5)",
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
-  attributionText: {
+  webBadgeText: {
     color: "#fff",
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: "Inter_500Medium",
   },
 });

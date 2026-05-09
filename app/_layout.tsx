@@ -75,10 +75,6 @@ function RootLayoutNav() {
         options={{ headerShown: false, animation: "slide_from_right" }}
       />
       <Stack.Screen
-        name="sell"
-        options={{ headerShown: false, animation: "slide_from_bottom" }}
-      />
-      <Stack.Screen
         name="auth/language-select"
         options={{ headerShown: false, animation: "fade" }}
       />

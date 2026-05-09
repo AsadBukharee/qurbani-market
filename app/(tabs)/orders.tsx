@@ -355,8 +355,9 @@ export default function OrdersScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={handleRefresh}
-              tintColor={colors.teal}
-              colors={[colors.teal]}
+              tintColor={colors.gold}
+              colors={[colors.gold]}
+              progressBackgroundColor={colors.navyMid}
             />
           }
           renderItem={({ item }) => (

@@ -1,14 +1,18 @@
 import { Feather } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import React from "react";
 import {
+  ActivityIndicator,
   Alert,
   Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  Linking,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StarryBackground } from "@/components/StarryBackground";
@@ -20,9 +24,42 @@ export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user, isAuthenticated, logout, listings, favorites } = useApp();
+  const { user, isAuthenticated, logout, listings, favorites, coupons, platformConfig, updateUserRole, refreshListings } = useApp();
+  const [switching, setSwitching] = React.useState(false);
+  const [refreshing, setRefreshing] = React.useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await refreshListings();
+    setRefreshing(false);
+  };
+
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
+
+  const handleSwitchRole = async () => {
+    if (!user) return;
+    const newRole = user.role === "seller" ? "buyer" : "seller";
+    
+    Alert.alert(
+      "Switch Role",
+      `Are you sure you want to switch to ${newRole} mode?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Switch",
+          onPress: async () => {
+            setSwitching(true);
+            const res = await updateUserRole(newRole);
+            setSwitching(false);
+            if (!res.ok) {
+              Alert.alert("Error", res.error);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   const myListings = listings.filter((l) => l.seller.id === user?.id || l.seller.id === "me");
   const favListings = listings.filter((l) => favorites.includes(l.id));
@@ -64,21 +101,77 @@ export default function ProfileScreen() {
           gap: 20,
         }}
         showsVerticalScrollIndicator={false}
+        alwaysBounceVertical={true}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.gold}
+            colors={[colors.gold]}
+            progressBackgroundColor={colors.navyMid}
+          />
+        }
       >
         {/* Profile Card */}
         <View style={[styles.profileCard, { backgroundColor: colors.navyLight, borderColor: colors.gold + "33" }]}>
-          <View style={[styles.avatar, { backgroundColor: colors.teal + "22", borderColor: colors.teal }]}>
-            <Text style={[styles.avatarText, { color: colors.teal }]}>
-              {user?.name?.charAt(0).toUpperCase() || "U"}
-            </Text>
+          <View style={[styles.avatar, { backgroundColor: colors.teal + "22", borderColor: colors.teal, overflow: "hidden" }]}>
+            {user?.avatar ? (
+              <Image source={{ uri: user.avatar }} style={styles.avatarImage} />
+            ) : (
+              <Text style={[styles.avatarText, { color: colors.teal }]}>
+                {user?.name?.charAt(0).toUpperCase() || "U"}
+              </Text>
+            )}
           </View>
           <View style={styles.profileInfo}>
-            <Text style={[styles.userName, { color: colors.foreground }]}>{user?.name || "User"}</Text>
-            <Text style={[styles.userPhone, { color: colors.mutedForeground }]}>{user?.phone || ""}</Text>
-            <View style={[styles.roleBadge, { backgroundColor: colors.gold + "22", borderColor: colors.gold + "44" }]}>
-              <Text style={[styles.roleText, { color: colors.gold }]}>
-                {user?.role === "seller" ? "Seller" : "Buyer"}
-              </Text>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <View>
+                <Text style={[styles.userName, { color: colors.foreground }]}>{user?.name || "User"}</Text>
+                <Text style={[styles.userPhone, { color: colors.mutedForeground }]}>{user?.phone || ""}</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => router.push("/profile/edit")}
+                style={[styles.editIconBtn, { backgroundColor: colors.navyMid, borderColor: colors.border }]}
+              >
+                <Feather name="edit-2" size={14} color={colors.gold} />
+              </TouchableOpacity>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <TouchableOpacity
+                onPress={handleSwitchRole}
+                disabled={switching}
+                style={[styles.roleBadge, { backgroundColor: colors.gold + "22", borderColor: colors.gold + "44" }]}
+              >
+                {switching ? (
+                  <ActivityIndicator size="small" color={colors.gold} style={{ transform: [{ scale: 0.7 }] }} />
+                ) : (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    <Text style={[styles.roleText, { color: colors.gold }]}>
+                      {user?.role === "seller" ? "Seller" : "Buyer"}
+                    </Text>
+                    <Feather name="refresh-cw" size={10} color={colors.gold} />
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              {user?.isVerified ? (
+                <View style={[styles.verifiedBadge, { backgroundColor: colors.teal + "22", borderColor: colors.teal + "44" }]}>
+                  <Feather name="check-circle" size={12} color={colors.teal} />
+                  <Text style={[styles.verifiedText, { color: colors.teal }]}>Verified</Text>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => {
+                    const num = (platformConfig as any)?.whatsapp_number?.replace(/[^0-9]/g, "") ?? "923417070873";
+                    const msg = encodeURIComponent(`Hi, I am ${user?.name}. I would like to apply for seller verification.`);
+                    Linking.openURL(`https://wa.me/${num}?text=${msg}`);
+                  }}
+                  style={[styles.verifyBtn, { backgroundColor: colors.teal + "22", borderColor: colors.teal + "44" }]}
+                >
+                  <Feather name="shield" size={12} color={colors.teal} />
+                  <Text style={[styles.verifyBtnText, { color: colors.teal }]}>Get Verified</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         </View>
@@ -86,15 +179,20 @@ export default function ProfileScreen() {
         {/* Stats */}
         <View style={styles.statsRow}>
           {[
-            { label: "My Listings", value: myListings.length.toString(), icon: "list" },
-            { label: "Favorites", value: favListings.length.toString(), icon: "heart" },
-            { label: "Rating", value: "5.0", icon: "star" },
+            { label: "My Listings", value: myListings.length.toString(), icon: "list", route: "/my-ads" },
+            { label: "Favorites", value: favListings.length.toString(), icon: "heart", route: "/wishlist" },
+            { label: "Rating", value: "5.0", icon: "star", route: user?.id ? `/seller/${user.id}` : undefined },
           ].map((stat) => (
-            <View key={stat.label} style={[styles.statCard, { backgroundColor: colors.navyLight, borderColor: colors.border }]}>
+            <TouchableOpacity
+              key={stat.label}
+              onPress={() => stat.route && router.push(stat.route as any)}
+              activeOpacity={0.7}
+              style={[styles.statCard, { backgroundColor: colors.navyLight, borderColor: colors.border }]}
+            >
               <Feather name={stat.icon as any} size={18} color={colors.teal} />
               <Text style={[styles.statValue, { color: colors.foreground }]}>{stat.value}</Text>
               <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>{stat.label}</Text>
-            </View>
+            </TouchableOpacity>
           ))}
         </View>
 
@@ -151,6 +249,21 @@ export default function ProfileScreen() {
           <Feather name="chevron-right" size={16} color={colors.gold + "88"} />
         </TouchableOpacity>
 
+        {/* Coupon Codes */}
+        <TouchableOpacity
+          onPress={() => router.push("/seller/settings")}
+          style={[styles.settingsBtn, { backgroundColor: colors.navyLight, borderColor: colors.gold + "44" }]}
+        >
+          <Feather name="tag" size={18} color={colors.gold} />
+          <Text style={[styles.settingsBtnText, { color: colors.gold }]}>Coupon Codes</Text>
+          <View style={[styles.couponCount, { backgroundColor: colors.gold + "22" }]}>
+            <Text style={[styles.couponCountText, { color: colors.gold }]}>
+              {coupons.filter((c) => c.sellerId === user?.id).length}
+            </Text>
+          </View>
+          <Feather name="chevron-right" size={16} color={colors.gold + "88"} />
+        </TouchableOpacity>
+
         {/* Messages */}
         <TouchableOpacity
           onPress={() => router.push("/chat")}
@@ -160,18 +273,6 @@ export default function ProfileScreen() {
           <Text style={[styles.settingsBtnText, { color: colors.teal }]}>Messages</Text>
           <Feather name="chevron-right" size={16} color={colors.teal + "88"} />
         </TouchableOpacity>
-
-        {/* Seller Settings */}
-        {user?.role === "seller" && (
-          <TouchableOpacity
-            onPress={() => router.push("/seller/settings")}
-            style={[styles.settingsBtn, { backgroundColor: colors.navyLight, borderColor: colors.gold + "44" }]}
-          >
-            <Feather name="tag" size={18} color={colors.gold} />
-            <Text style={[styles.settingsBtnText, { color: colors.gold }]}>Coupon &amp; Discount Settings</Text>
-            <Feather name="chevron-right" size={16} color={colors.gold + "88"} />
-          </TouchableOpacity>
-        )}
 
         {/* Logout */}
         <TouchableOpacity
@@ -272,6 +373,34 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: "Inter_600SemiBold",
   },
+  verifiedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  verifiedText: {
+    fontSize: 10,
+    fontFamily: "Inter_600SemiBold",
+  },
+  verifyBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  verifyBtnText: {
+    fontSize: 10,
+    fontFamily: "Inter_600SemiBold",
+  },
   statsRow: {
     flexDirection: "row",
     gap: 10,
@@ -347,5 +476,28 @@ const styles = StyleSheet.create({
   logoutText: {
     fontSize: 15,
     fontFamily: "Inter_500Medium",
+  },
+  avatarImage: {
+    width: "100%",
+    height: "100%",
+  },
+  couponCount: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    minWidth: 24,
+    alignItems: "center",
+  },
+  couponCountText: {
+    fontSize: 12,
+    fontFamily: "Inter_700Bold",
+  },
+  editIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

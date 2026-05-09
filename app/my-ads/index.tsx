@@ -7,6 +7,7 @@ import {
   Alert,
   FlatList,
   Platform,
+  RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -72,7 +73,7 @@ export default function MyAdsScreen() {
   };
 
   const handleDelete = (ad: ApiMyAd) => {
-    Alert.alert("Remove Ad", `Remove "${ad.title}"? It will become inactive.`, [
+    Alert.alert("Delete Ad", `Permanently remove "${ad.title}"?`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -257,11 +258,18 @@ export default function MyAdsScreen() {
             paddingBottom: bottomPad + 80,
             gap: 12,
           }}
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            loadAds();
-          }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                loadAds();
+              }}
+              tintColor={colors.gold}
+              colors={[colors.gold]}
+              progressBackgroundColor={colors.navyMid}
+            />
+          }
           showsVerticalScrollIndicator={false}
         />
       )}

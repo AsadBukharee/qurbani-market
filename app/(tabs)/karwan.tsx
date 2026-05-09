@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   FlatList,
   Platform,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -35,6 +36,13 @@ export default function KarwanScreen() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState(location?.city || "");
   const [date, setDate] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await refreshKarwans();
+    setRefreshing(false);
+  };
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
@@ -157,8 +165,15 @@ export default function KarwanScreen() {
         <FlatList
           data={filtered}
           keyExtractor={(k) => k.id}
-          onRefresh={refreshKarwans}
-          refreshing={loading}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={colors.gold}
+              colors={[colors.gold]}
+              progressBackgroundColor={colors.navyMid}
+            />
+          }
           contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: bottomPad + 100, gap: 12 }}
           ListHeaderComponent={
             <View style={styles.resultsHeader}>
@@ -327,7 +342,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 9,
+    height: 48,
     borderRadius: 10,
     borderWidth: 1,
   },

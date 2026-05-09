@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CouponCode, useApp } from "@/contexts/AppContext";
 import { useColors } from "@/hooks/useColors";
 import { apiErrorMessage, chat as chatApi, isApiEnabled } from "@/lib/api";
+import FullScreenImageViewer from "@/components/FullScreenImageViewer";
 
 const ANIMAL_IMAGES: Record<string, any> = {
   goat_featured: require("../../assets/images/goat_featured.png"),
@@ -40,6 +41,8 @@ export default function AnimalDetailScreen() {
   const [appliedCoupon, setAppliedCoupon] = useState<CouponCode | null>(null);
   const [couponError, setCouponError] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
+  const [viewerVisible, setViewerVisible] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
 
   const listing = listings.find((l) => l.id === id);
   const isLiked = id ? isFavorite(id) : false;
@@ -189,10 +192,17 @@ export default function AnimalDetailScreen() {
               [{ nativeEvent: { contentOffset: { x: scrollX } } }],
               { useNativeDriver: false }
             )}
-            renderItem={({ item }) => (
-              <View style={{ width }}>
+            renderItem={({ item, index }) => (
+              <TouchableOpacity
+                activeOpacity={0.9}
+                onPress={() => {
+                  setViewerIndex(index);
+                  setViewerVisible(true);
+                }}
+                style={{ width }}
+              >
                 <Image source={getImageSource(item)} style={styles.heroImage} resizeMode="cover" />
-              </View>
+              </TouchableOpacity>
             )}
             keyExtractor={(_, i) => String(i)}
           />
@@ -406,7 +416,7 @@ export default function AnimalDetailScreen() {
                   <Text style={[styles.sellerName, { color: colors.foreground }]}>
                     {listing.seller.name}
                   </Text>
-                  {listing.seller.is_verified && (
+                  {(listing.seller.id === user?.id ? user.isVerified : listing.seller.is_verified) && (
                     <View style={[styles.verifiedBadge, { backgroundColor: colors.teal + "22", borderColor: colors.teal + "44" }]}>
                       <Feather name="check-circle" size={12} color={colors.teal} />
                       <Text style={[styles.verifiedText, { color: colors.teal }]}>Verified</Text>
@@ -461,6 +471,16 @@ export default function AnimalDetailScreen() {
           <Text style={styles.whatsappBtnText}>WhatsApp</Text>
         </TouchableOpacity>
       </View>
+
+      <FullScreenImageViewer
+        visible={viewerVisible}
+        images={images.map((img) => {
+          const src = getImageSource(img);
+          return src.uri || img; // Fallback to img if it's a string URL
+        })}
+        initialIndex={viewerIndex}
+        onClose={() => setViewerVisible(false)}
+      />
     </View>
   );
 }

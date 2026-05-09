@@ -219,7 +219,16 @@ export default function ChatRoomScreen() {
         >
           <Feather name="arrow-left" size={18} color={colors.foreground} />
         </TouchableOpacity>
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }}>
+          {params.avatar ? (
+            <Image source={{ uri: params.avatar }} style={styles.headerAvatar} />
+          ) : (
+            <View style={[styles.headerAvatar, { backgroundColor: colors.teal + "22", alignItems: "center", justifyContent: "center" }]}>
+              <Text style={{ color: colors.teal, fontSize: 14, fontFamily: "Inter_700Bold" }}>
+                {(params.peer || "?")[0].toUpperCase()}
+              </Text>
+            </View>
+          )}
           <View style={{ flex: 1 }}>
             <TouchableOpacity onPress={() => params.peerId && router.push(`/seller/${params.peerId}`)}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -427,5 +436,10 @@ const styles = StyleSheet.create({
   rateBtnText: {
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
+  },
+  headerAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
 });

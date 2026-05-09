@@ -112,7 +112,6 @@ function VideoPlayerSplash({
         style={StyleSheet.absoluteFill}
         contentFit="cover"
         nativeControls={false}
-        allowsFullscreen={false}
         allowsPictureInPicture={false}
       />
     </Animated.View>

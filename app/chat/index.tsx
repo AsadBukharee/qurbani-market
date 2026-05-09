@@ -21,12 +21,12 @@ import { apiErrorMessage, chat as chatApi, isApiEnabled } from "@/lib/api";
 
 interface ChatRoomItem {
   id: string;
-  other_user?: {
+  participants?: {
     id: string;
     name: string;
     avatar?: string | null;
     phone?: string;
-  };
+  }[];
   animal?: { id: string; title: string; images?: string[] } | null;
   last_message?: {
     text: string;
@@ -112,12 +112,23 @@ export default function ChatListScreen() {
     }, [load])
   );
 
-  const openRoom = (roomId: string, peerName?: string) => {
-    router.push({ pathname: "/chat/[id]", params: { id: roomId, peer: peerName ?? "" } });
+  const openRoom = (roomId: string, peer?: any) => {
+    router.push({
+      pathname: "/chat/[id]",
+      params: {
+        id: roomId,
+        peer: peer?.name ?? "",
+        peerId: peer?.id ?? "",
+        avatar: peer?.avatar ?? "",
+        isVerified: peer?.is_verified ? "1" : "0"
+      }
+    });
   };
 
   const renderRoom = ({ item }: { item: ChatRoomItem }) => {
-    const peer = item.other_user;
+    // Correctly identify the peer (the participant who is NOT the current user)
+    const peer = item.participants?.find((p) => p.id !== user?.id) || item.participants?.[0];
+    
     const initials = (peer?.name ?? "?")
       .split(" ")
       .map((s) => s[0])
@@ -133,7 +144,7 @@ export default function ChatListScreen() {
 
     return (
       <TouchableOpacity
-        onPress={() => openRoom(item.id, peer?.name)}
+        onPress={() => openRoom(item.id, peer)}
         style={[
           styles.roomCard,
           { backgroundColor: colors.navyLight, borderColor: colors.border },

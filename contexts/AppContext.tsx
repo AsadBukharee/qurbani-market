@@ -4,6 +4,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -34,6 +35,7 @@ export interface User {
   role: UserRole;
   avatar?: string;
   preferredLanguage?: "en" | "ur";
+  isVerified?: boolean;
 }
 
 export interface CouponCode {
@@ -162,81 +164,11 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | null>(null);
 
-const SAMPLE_LISTINGS: AnimalListing[] = [
-  {
-    id: "local-1",
-    title: "Beetal Bakra - Premium Quality",
-    category: "goat",
-    price: 35000,
-    weight: 35,
-    age: "2 years",
-    breed: "Beetal",
-    city: "Karachi",
-    description:
-      "Healthy Beetal breed goat, well-fed and vaccinated. Perfect for Qurbani.",
-    images: ["goat_featured"],
-    seller: {
-      id: "s1",
-      name: "Muhammad Farhan",
-      phone: "+923001234567",
-      whatsapp: "+923001234567",
-      rating: 4.8,
-      totalSales: 23,
-    },
-    status: "published",
-    createdAt: "2026-04-20",
-    isFeatured: true,
-  },
-  {
-    id: "local-2",
-    title: "Sahiwal Cow - Excellent for Qurbani",
-    category: "cow",
-    price: 185000,
-    weight: 450,
-    age: "3 years",
-    breed: "Sahiwal",
-    city: "Lahore",
-    description: "Beautiful Sahiwal cow, all vaccinations done.",
-    images: ["cow_featured"],
-    seller: {
-      id: "s2",
-      name: "Ali Hassan",
-      phone: "+923111234567",
-      whatsapp: "+923111234567",
-      rating: 4.9,
-      totalSales: 45,
-    },
-    status: "published",
-    createdAt: "2026-04-19",
-    isFeatured: true,
-  },
-  {
-    id: "local-3",
-    title: "Dumba Sheep - Pure White",
-    category: "sheep",
-    price: 42000,
-    weight: 40,
-    age: "18 months",
-    breed: "Dumba",
-    city: "Islamabad",
-    description: "Pure white Dumba sheep with thick wool.",
-    images: ["sheep_featured"],
-    seller: {
-      id: "s3",
-      name: "Usman Khan",
-      phone: "+923211234567",
-      whatsapp: "+923211234567",
-      rating: 4.7,
-      totalSales: 18,
-    },
-    status: "published",
-    createdAt: "2026-04-18",
-    isFeatured: false,
-  },
-];
+const SAMPLE_LISTINGS: AnimalListing[] = [];
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const userRef = useRef<User | null>(null);
   const [isApiConnected, setIsApiConnected] = useState(false);
   const [bootstrapping, setBootstrapping] = useState(true);
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -250,18 +182,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<"en" | "ur">("en");
   const [platformConfig, setPlatformConfig] = useState<ApiPlatformSettings | null>(null);
 
+  // Keep userRef in sync so refreshListings can read it without a dependency
+  useEffect(() => { userRef.current = user; }, [user]);
+
   // ---------------- Loaders ----------------
   const refreshListings = useCallback(async () => {
     if (!isApiEnabled()) return;
     setListingsLoading(true);
     try {
+      // Refresh current user if logged in (read from ref to avoid dep cycle)
+      if (userRef.current) {
+        try {
+          const apiUser = await authApi.me();
+          const u = mapUser(apiUser);
+          setUser(u);
+          await AsyncStorage.setItem("user", JSON.stringify(u));
+        } catch (err) {
+          console.warn("[auth.me] refresh failed:", err);
+        }
+      }
+
       const apiList = await animalsApi.list();
       const mapped = apiList.map(mapAnimal);
-      // Merge: API listings first, local samples appended for visual richness
-      setListings([
-        ...mapped,
-        ...SAMPLE_LISTINGS.filter((l) => l.id.startsWith("local-")),
-      ]);
+      setListings(mapped);
     } catch (err) {
       console.warn("[animals.list] failed:", apiErrorMessage(err));
     } finally {
@@ -438,6 +381,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUser(newUser);
     await AsyncStorage.setItem("user", JSON.stringify(newUser));
   }, []);
+
+  const updateUserRole = useCallback(
+    async (role: "buyer" | "seller") => {
+      if (!user) return { ok: false, error: "Not authenticated" };
+      try {
+        const updatedApiUser = await authApi.updateProfile(user.id, { role });
+        const updatedUser = mapUser(updatedApiUser);
+        setUser(updatedUser);
+        await AsyncStorage.setItem("user", JSON.stringify(updatedUser));
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: apiErrorMessage(err, "Could not update role") };
+      }
+    },
+    [user]
+  );
 
   const logout = useCallback(async () => {
     setUser(null);
@@ -795,6 +754,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loginWithCredentials,
         registerWithCredentials,
         login,
+        updateUserRole,
         logout,
         refreshListings,
         setLanguage,

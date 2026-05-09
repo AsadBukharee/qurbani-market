@@ -6,6 +6,8 @@ import {
   FlatList,
   Image,
   Platform,
+  Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -24,7 +26,7 @@ import { useBoli } from "@/contexts/BoliContext";
 import { useLocation } from "@/contexts/LocationContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useColors } from "@/hooks/useColors";
-import { useT, useUrduTextStyle } from "@/lib/i18n";
+import { useLang, useT, useUrduTextStyle } from "@/lib/i18n";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -47,14 +49,22 @@ export default function HomeScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { listings, favorites } = useApp();
+  const { listings, favorites, refreshListings } = useApp();
   const { boliListings } = useBoli();
   const { location } = useLocation();
   const { theme } = useTheme();
   const t = useT();
+  const lang = useLang();
   const urdu = useUrduTextStyle();
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await refreshListings();
+    setRefreshing(false);
+  };
 
   const activeBoliListings = boliListings.filter((l) => l.status === "active").slice(0, 3);
   const [activeBanner, setActiveBanner] = useState(0);
@@ -73,11 +83,13 @@ export default function HomeScreen() {
   const filteredListings = listings.filter((l) => {
     const q = search.trim().toLowerCase();
     if (q) {
+      const searchTerms = q.startsWith("#") ? [q.slice(1)] : [q];
+      const term = searchTerms[0];
       const matchesSearch =
-        l.title.toLowerCase().includes(q) ||
-        l.city.toLowerCase().includes(q) ||
-        l.breed.toLowerCase().includes(q) ||
-        l.id.toLowerCase().includes(q);
+        l.title.toLowerCase().includes(term) ||
+        l.city.toLowerCase().includes(term) ||
+        l.breed.toLowerCase().includes(term) ||
+        l.id.toLowerCase().includes(term);
       const matchesCat = !selectedCategory || l.category === selectedCategory;
       return matchesSearch && matchesCat;
     }
@@ -98,6 +110,15 @@ export default function HomeScreen() {
           paddingBottom: bottomPad + 80,
         }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.gold}
+            colors={[colors.gold]}
+            progressBackgroundColor={colors.navyMid}
+          />
+        }
       >
         {/* Header */}
         <View style={styles.header}>
@@ -129,13 +150,17 @@ export default function HomeScreen() {
                 style={[styles.headerIconBtn, { backgroundColor: colors.navyMid, borderColor: colors.border }]}
               >
                 <Feather name="heart" size={18} color={colors.gold} />
-                {favorites.length > 0 && (
-                  <View style={[styles.iconBadge, { backgroundColor: colors.gold }]}>
-                    <Text style={styles.iconBadgeText}>
-                      {favorites.length > 9 ? "9+" : String(favorites.length)}
-                    </Text>
-                  </View>
-                )}
+                {(() => {
+                  const favCount = listings.filter((l) => favorites.includes(l.id)).length;
+                  if (favCount === 0) return null;
+                  return (
+                    <View style={[styles.iconBadge, { backgroundColor: colors.gold }]}>
+                      <Text style={styles.iconBadgeText}>
+                        {favCount > 9 ? "9+" : String(favCount)}
+                      </Text>
+                    </View>
+                  );
+                })()}
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => router.push("/notifications")}
@@ -446,13 +471,36 @@ export default function HomeScreen() {
       />
 
       {/* Floating Sell Button */}
-      <TouchableOpacity
-        onPress={() => router.push("/my-ads")}
-        style={[styles.fab, { backgroundColor: colors.gold, shadowColor: colors.gold, bottom: bottomPad + 80 }]}
-      >
-        <Feather name="plus" size={16} color={colors.navy} />
-        <Text style={[styles.fabText, { color: colors.navy }]}>{t("home.sell")}</Text>
-      </TouchableOpacity>
+      <View style={[styles.fabContainer, { bottom: bottomPad + 80 }]}>
+        <Pressable
+          onPress={() => router.push("/my-ads")}
+          android_ripple={{ color: colors.navy + "22", borderless: true }}
+          style={({ pressed }) => [
+            styles.fab,
+            {
+              backgroundColor: colors.gold,
+              shadowColor: colors.gold,
+              transform: [{ scale: pressed ? 0.95 : 1 }],
+              // Centering Nastaliq text which can be visually off-center
+              paddingTop: lang === "ur" ? 4 : 0,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.fabText,
+              {
+                color: colors.navy,
+                fontFamily: lang === "ur" ? "NotoNastaliqUrdu_400Regular" : "Inter_700Bold",
+                fontSize: lang === "ur" ? 18 : 16,
+                textAlign: "center",
+              },
+            ]}
+          >
+            {t("home.sell")}
+          </Text>
+        </Pressable>
+      </View>
 
       {/* Settings Drawer */}
       <SettingsDrawer visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
@@ -567,22 +615,25 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontFamily: "Inter_700Bold",
   },
-  fab: {
+  fabContainer: {
     position: "absolute",
     right: 20,
-    flexDirection: "row",
+    borderRadius: 34,
+    overflow: Platform.OS === "android" ? "hidden" : "visible",
+  },
+  fab: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 18,
-    paddingVertical: 13,
-    borderRadius: 30,
+    justifyContent: "center",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.4,
-    shadowRadius: 12,
+    shadowRadius: 10,
     elevation: 8,
   },
   fabText: {
-    fontSize: 15,
+    fontSize: 16,
     fontFamily: "Inter_700Bold",
   },
   searchSection: {
@@ -596,9 +647,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   searchActionBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -608,20 +659,20 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    borderRadius: 14,
+    borderRadius: 10,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    height: 38,
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13,
     fontFamily: "Inter_400Regular",
   },
   filterBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

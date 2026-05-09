@@ -10,6 +10,7 @@ export function mapUser(u: ApiUser): User {
     role: (u.role === "seller" ? "seller" : "buyer") as User["role"],
     avatar: u.avatar ?? undefined,
     preferredLanguage: (u.preferred_language as "en" | "ur") || "en",
+    isVerified: !!u.is_verified,
   };
 }
 

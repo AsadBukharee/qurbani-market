@@ -313,7 +313,9 @@ export default function InboxScreen() {
                 setRefreshing(true);
                 load();
               }}
-              tintColor={colors.teal}
+              tintColor={colors.gold}
+              colors={[colors.gold]}
+              progressBackgroundColor={colors.navyMid}
             />
           }
         />

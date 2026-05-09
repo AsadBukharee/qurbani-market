@@ -171,6 +171,7 @@ export interface ApiUser {
   avatar?: string | null;
   wallet_balance?: string;
   preferred_language?: string;
+  is_verified?: boolean;
 }
 
 export interface ApiAnimal {

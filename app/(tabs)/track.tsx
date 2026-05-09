@@ -4,6 +4,7 @@ import {
   FlatList,
   Image,
   Platform,
+  RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -87,6 +88,14 @@ export default function TrackScreen() {
   const insets = useSafeAreaInsets();
   const t = useT();
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    // Mock refresh delay
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    setRefreshing(false);
+  };
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
@@ -120,6 +129,15 @@ export default function TrackScreen() {
           paddingBottom: bottomPad + 90,
         }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.gold}
+            colors={[colors.gold]}
+            progressBackgroundColor={colors.navyMid}
+          />
+        }
         renderItem={({ item }) => {
           const isExpanded = expanded === item.id;
           const statusColor = STATUS_COLOR[item.status] ?? colors.mutedForeground;

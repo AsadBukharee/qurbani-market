@@ -13,11 +13,10 @@
 import { Feather } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
+import * as ImageManipulator from "expo-image-manipulator";
 import { useVideoPlayer, VideoView } from "expo-video";
 import React, { useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Dimensions,
   FlatList,
@@ -47,8 +46,11 @@ export interface MediaItem {
   type: MediaKind;
   status: MediaStatus;
   publicId?: string;
+  mimeType?: string;
   /** Upload progress 0–100 while status === "uploading". */
   uploadProgress?: number;
+  /** Compression progress 0–100 while status === "compressing". */
+  compressProgress?: number;
 }
 
 interface MediaUploaderProps {
@@ -68,9 +70,19 @@ const newId = () =>
   `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 const guessMime = (uri: string, kind: MediaKind): string => {
-  const m = /\.(\w+)$/.exec(uri);
+  const m = /\.(\w+)(\?.*)?$/.exec(uri);
   const ext = (m?.[1] ?? (kind === "video" ? "mp4" : "jpg")).toLowerCase();
-  return kind === "video" ? `video/${ext}` : `image/${ext}`;
+  
+  if (kind === "video") {
+    if (ext === "webp") return "video/webp";
+    return `video/${ext === "mov" ? "quicktime" : ext}`;
+  }
+  
+  // Images
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+  if (ext === "png") return "image/png";
+  if (ext === "webp") return "image/webp";
+  return `image/${ext}`;
 };
 
 export function MediaUploader({
@@ -127,27 +139,51 @@ export function MediaUploader({
     // Step 1: Compress images (skip videos and web)
     let compressedUri = sourceUri;
     if (item.type === "image" && Platform.OS !== "web") {
-      updateItem(item.id, { status: "compressing" });
+      updateItem(item.id, { status: "compressing", compressProgress: 0 });
+
+      // Simulate progress while compression runs (manipulateAsync has no progress callback)
+      let progressVal = 0;
+      const progressTimer = setInterval(() => {
+        progressVal = Math.min(progressVal + 12, 90);
+        updateItem(item.id, { compressProgress: progressVal });
+      }, 150);
+
       try {
-        const result = await manipulateAsync(
+        let format = ImageManipulator.SaveFormat.JPEG;
+        if (item.mimeType?.includes("png") || sourceUri.toLowerCase().endsWith(".png")) {
+          format = ImageManipulator.SaveFormat.PNG;
+        } else if (item.mimeType?.includes("webp") || sourceUri.toLowerCase().endsWith(".webp")) {
+          // @ts-ignore - WEBP might not be in the type defs for this version but supported by the native module
+          format = ImageManipulator.SaveFormat.WEBP || ImageManipulator.SaveFormat.JPEG;
+        }
+
+        const result = await ImageManipulator.manipulateAsync(
           sourceUri,
           [{ resize: { width: 1200 } }],
-          { compress: 0.72, format: SaveFormat.JPEG }
+          { compress: 0.72, format }
         );
         compressedUri = result.uri;
-      } catch {
+      } catch (err) {
+        console.warn("[MediaUploader] Image compression failed, using original:", err);
         compressedUri = sourceUri;
+      } finally {
+        clearInterval(progressTimer);
+        updateItem(item.id, { compressProgress: 100 });
       }
     }
 
     // Step 2: Upload with progress
-    updateItem(item.id, { status: "uploading", uploadProgress: 0 });
+    updateItem(item.id, { status: "uploading", uploadProgress: 0, compressProgress: undefined });
     try {
       const filename =
         compressedUri.split("/").pop() ||
         `media.${item.type === "video" ? "mp4" : "jpg"}`;
       const res = await uploadFn(
-        { uri: compressedUri, name: filename, type: guessMime(compressedUri, item.type) },
+        {
+          uri: compressedUri,
+          name: filename,
+          type: item.mimeType || guessMime(compressedUri, item.type),
+        },
         (pct) => updateItem(item.id, { uploadProgress: pct })
       );
       updateItem(item.id, { uri: res.url, publicId: res.publicId, status: "done", uploadProgress: 100 });
@@ -169,6 +205,7 @@ export function MediaUploader({
         uri: asset.uri,
         localUri: asset.uri,
         type: kind,
+        mimeType: asset.mimeType || undefined,
         status: kind === "image" && Platform.OS !== "web" ? "compressing" : "uploading",
       });
       void startUpload(item);
@@ -183,7 +220,7 @@ export function MediaUploader({
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.All,
+      mediaTypes: "all",
       allowsMultipleSelection: remainingSlots > 1,
       selectionLimit: Math.max(remainingSlots, 1),
       quality: 0.7,
@@ -200,7 +237,7 @@ export function MediaUploader({
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: "images",
       allowsEditing: true,
       quality: 0.7,
     });
@@ -215,7 +252,7 @@ export function MediaUploader({
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+      mediaTypes: "videos",
       videoMaxDuration: 60,
       quality: 0.7,
     });
@@ -290,8 +327,27 @@ export function MediaUploader({
                   <View style={[styles.progressBox, { backgroundColor: "rgba(0,0,0,0.78)" }]}>
                     {item.status === "compressing" ? (
                       <>
-                        <ActivityIndicator size="small" color={colors.gold} />
-                        <Text style={styles.progressLabel}>Compressing…</Text>
+                        <Feather name="minimize-2" size={16} color={colors.gold} />
+                        <Text style={styles.progressLabel}>
+                          {Math.round(item.compressProgress ?? 0)}%
+                        </Text>
+                        <View
+                          style={[
+                            styles.progressTrack,
+                            { backgroundColor: "rgba(255,255,255,0.18)" },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.progressFill,
+                              {
+                                width: `${item.compressProgress ?? 0}%` as any,
+                                backgroundColor: colors.gold,
+                              },
+                            ]}
+                          />
+                        </View>
+                        <Text style={styles.progressSub}>Compressing…</Text>
                       </>
                     ) : (
                       <>

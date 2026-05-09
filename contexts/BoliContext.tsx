@@ -51,53 +51,7 @@ function makeEndTime(hoursFromNow: number): string {
   return new Date(Date.now() + hoursFromNow * 60 * 60 * 1000).toISOString();
 }
 
-const SAMPLE_BOLI: BoliListing[] = [
-  {
-    id: "local-b1",
-    animalTitle: "Beetal Bakra – Show Grade",
-    category: "goat",
-    imageKey: "goat_featured",
-    city: "Karachi",
-    weight: "38 kg",
-    age: "2.5 years",
-    breed: "Beetal",
-    description:
-      "Premium Beetal breed goat, vaccinated and dewormed. Raised on natural grass.",
-    sellerId: "s_demo1",
-    sellerName: "Haji Farooq",
-    sellerPhone: "+923001112233",
-    startingPrice: 30000,
-    currentPrice: 47500,
-    minIncrement: 500,
-    startTime: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-    endTime: makeEndTime(9.5),
-    duration: 3,
-    status: "active",
-    totalBids: 12,
-  },
-  {
-    id: "local-b2",
-    animalTitle: "Sahiwal Cow – 7 Shares",
-    category: "cow",
-    imageKey: "cow_featured",
-    city: "Lahore",
-    weight: "480 kg",
-    age: "3 years",
-    breed: "Sahiwal",
-    description: "Premium Sahiwal cow available for 7-share Qurbani bidding.",
-    sellerId: "s_demo2",
-    sellerName: "Chaudhry Imran",
-    sellerPhone: "+923011234567",
-    startingPrice: 150000,
-    currentPrice: 193000,
-    minIncrement: 500,
-    startTime: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
-    endTime: makeEndTime(38),
-    duration: 5,
-    status: "active",
-    totalBids: 8,
-  },
-];
+const SAMPLE_BOLI: BoliListing[] = [];
 
 interface BoliContextType {
   boliListings: BoliListing[];
@@ -146,15 +100,7 @@ export function BoliProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const list = await boliApi.list();
-      const mapped = list.map(mapBoli);
-      // API listings + local samples (so the auction UI is never empty for new users)
-      setBoliListings([
-        ...expireListings(mapped),
-        ...SAMPLE_BOLI.map((s) =>
-          // mark samples as not actively expirable competitors with API ones
-          ({ ...s })
-        ),
-      ]);
+      setBoliListings(expireListings(mapped));
       AsyncStorage.setItem(
         "boli_listings",
         JSON.stringify(mapped)
