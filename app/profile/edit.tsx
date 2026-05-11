@@ -44,7 +44,7 @@ export default function EditProfileScreen() {
     }
 
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
+      mediaTypes: [ImagePicker.MediaType.Images],
       quality: 0.7,
     });
 

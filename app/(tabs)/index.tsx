@@ -49,7 +49,7 @@ export default function HomeScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { listings, favorites, refreshListings } = useApp();
+  const { listings, favorites, refreshListings, unreadNotificationCount } = useApp();
   const { boliListings } = useBoli();
   const { location } = useLocation();
   const { theme } = useTheme();
@@ -167,7 +167,13 @@ export default function HomeScreen() {
                 style={[styles.headerIconBtn, { backgroundColor: colors.navyMid, borderColor: colors.border }]}
               >
                 <Feather name="bell" size={18} color={colors.teal} />
-                <View style={{ position: "absolute", top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.gold }} />
+                {unreadNotificationCount > 0 && (
+                  <View style={[styles.iconBadge, { backgroundColor: colors.gold }]}>
+                    <Text style={styles.iconBadgeText}>
+                      {unreadNotificationCount > 9 ? "9+" : String(unreadNotificationCount)}
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => setSettingsOpen(true)}

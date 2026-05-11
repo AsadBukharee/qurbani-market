@@ -100,6 +100,7 @@ export function BoliProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const list = await boliApi.list();
+      const mapped = list.map(mapBoli);
       setBoliListings(expireListings(mapped));
       AsyncStorage.setItem(
         "boli_listings",

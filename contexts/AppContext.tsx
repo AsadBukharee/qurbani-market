@@ -19,6 +19,7 @@ import {
   coupons as couponsApi,
   favorites as favoritesApi,
   isApiEnabled,
+  notifications as notificationsApi,
   tokenStore,
   platformSettings as settingsApi,
   type ApiMyAd,
@@ -94,6 +95,9 @@ interface AppContextType {
   coupons: CouponCode[];
   language: "en" | "ur";
   platformConfig: ApiPlatformSettings | null;
+  // Notifications
+  unreadNotificationCount: number;
+  refreshNotificationCount: () => Promise<void>;
   // Auth
   loginWithCredentials: (
     phoneOrEmail: string,
@@ -181,6 +185,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentPhrase, setCurrentPhraseState] = useState(0);
   const [language, setLanguageState] = useState<"en" | "ur">("en");
   const [platformConfig, setPlatformConfig] = useState<ApiPlatformSettings | null>(null);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
 
   // Keep userRef in sync so refreshListings can read it without a dependency
   useEffect(() => { userRef.current = user; }, [user]);
@@ -253,6 +258,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshNotificationCount = useCallback(async () => {
+    if (!isApiEnabled() || !userRef.current) {
+      setUnreadNotificationCount(0);
+      return;
+    }
+    try {
+      const data = await notificationsApi.list();
+      const list: any[] = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
+      const unread = list.filter((n: any) => {
+        if (typeof n.read === "boolean") return !n.read;
+        if (typeof n.is_read === "boolean") return !n.is_read;
+        return false;
+      }).length;
+      setUnreadNotificationCount(unread);
+    } catch (err) {
+      // non-fatal
+      console.warn("[notifications.count] failed:", apiErrorMessage(err));
+    }
+  }, []);
+
   // ---------------- Bootstrap ----------------
   useEffect(() => {
     let cancelled = false;
@@ -297,7 +322,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               () => {}
             );
             setIsApiConnected(true);
-            await Promise.all([refreshListings(), loadFavorites(), loadCoupons(), loadPlatformConfig()]);
+            await Promise.all([refreshListings(), loadFavorites(), loadCoupons(), loadPlatformConfig(), refreshNotificationCount()]);
           } catch (err) {
             await tokenStore.clear();
           }
@@ -314,7 +339,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [refreshListings, loadFavorites, loadCoupons, loadPlatformConfig]);
+  }, [refreshListings, loadFavorites, loadCoupons, loadPlatformConfig, refreshNotificationCount]);
 
   // ---------------- Auth ----------------
   const finalizeLogin = useCallback(
@@ -332,9 +357,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             AsyncStorage.setItem("push_token", token).catch(() => {});
         })
         .catch(() => {});
-      await Promise.all([refreshListings(), loadFavorites(), loadCoupons(), loadPlatformConfig()]);
+      await Promise.all([refreshListings(), loadFavorites(), loadCoupons(), loadPlatformConfig(), refreshNotificationCount()]);
     },
-    [refreshListings, loadFavorites, loadCoupons, loadPlatformConfig]
+    [refreshListings, loadFavorites, loadCoupons, loadPlatformConfig, refreshNotificationCount]
   );
 
   const loginWithCredentials = useCallback(
@@ -751,6 +776,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         coupons,
         language,
         platformConfig,
+        unreadNotificationCount,
+        refreshNotificationCount,
         loginWithCredentials,
         registerWithCredentials,
         login,

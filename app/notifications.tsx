@@ -3,7 +3,9 @@ import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
+  Modal,
   Platform,
   RefreshControl,
   StyleSheet,
@@ -57,7 +59,8 @@ function unwrap<T>(data: any): T[] {
   return [];
 }
 
-function isUnread(n: NotificationItem): boolean {
+function isUnread(n?: NotificationItem | null): boolean {
+  if (!n) return false;
   if (typeof n.read === "boolean") return !n.read;
   if (typeof n.is_read === "boolean") return !n.is_read;
   return false;
@@ -149,6 +152,8 @@ export default function NotificationsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [marking, setMarking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedItem, setSelectedItem] = useState<NotificationItem | null>(null);
+  const { refreshNotificationCount } = useApp();
 
   const load = useCallback(async () => {
     if (!isApiEnabled() || !isAuthenticated) {
@@ -197,12 +202,13 @@ export default function NotificationsScreen() {
     try {
       await notificationsApi.markAllRead();
       setItems((prev) => prev.map((n) => ({ ...n, read: true, is_read: true })));
+      refreshNotificationCount();
     } catch (err) {
       setError(apiErrorMessage(err, "Could not mark notifications as read."));
     } finally {
       setMarking(false);
     }
-  }, [marking, unreadCount]);
+  }, [marking, unreadCount, refreshNotificationCount]);
 
   const handleOpen = useCallback(
     async (n: NotificationItem) => {
@@ -215,6 +221,7 @@ export default function NotificationsScreen() {
         );
         try {
           await notificationsApi.markRead(String(n.id));
+          refreshNotificationCount();
         } catch {
           // non-fatal; refresh poll will reconcile
         }
@@ -222,10 +229,47 @@ export default function NotificationsScreen() {
       const link = deepLinkFor(n);
       if (link) {
         router.push(link as any);
+      } else {
+        setSelectedItem(n);
       }
     },
-    [router]
+    [router, refreshNotificationCount]
   );
+
+  const handleToggleRead = useCallback(async (n: NotificationItem) => {
+    const currentlyUnread = isUnread(n);
+    const nextRead = currentlyUnread; // If it was unread, it becomes read. If it was read, it becomes unread.
+    
+    // Optimistic UI
+    setItems((prev) =>
+      prev.map((x) =>
+        x.id === n.id ? { ...x, read: nextRead, is_read: nextRead } : x
+      )
+    );
+    if (selectedItem?.id === n.id) {
+      setSelectedItem({ ...n, read: nextRead, is_read: nextRead });
+    }
+
+    try {
+      if (nextRead) {
+        await notificationsApi.markRead(String(n.id));
+      } else {
+        await notificationsApi.markUnread(String(n.id));
+      }
+      refreshNotificationCount();
+    } catch (err) {
+      // Revert on error
+      setItems((prev) =>
+        prev.map((x) =>
+          x.id === n.id ? { ...x, read: !nextRead, is_read: !nextRead } : x
+        )
+      );
+      if (selectedItem?.id === n.id) {
+        setSelectedItem({ ...n, read: !nextRead, is_read: !nextRead });
+      }
+      Alert.alert("Error", "Could not update notification status.");
+    }
+  }, [refreshNotificationCount, selectedItem]);
 
   const renderItem = ({ item }: { item: NotificationItem }) => {
     const { name: iconName, color: iconColor } = iconFor(item.type, colors);
@@ -391,6 +435,67 @@ export default function NotificationsScreen() {
           }
         />
       )}
+
+      {/* Notification Detail Modal */}
+      <Modal
+        visible={!!selectedItem}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedItem(null)}
+      >
+        <TouchableOpacity 
+          activeOpacity={1} 
+          onPress={() => setSelectedItem(null)} 
+          style={styles.modalBackdrop}
+        >
+          <TouchableOpacity 
+            activeOpacity={1} 
+            style={[styles.modalContent, { backgroundColor: colors.navyLight, borderColor: colors.border }]}
+          >
+            <View style={styles.modalHeader}>
+              <View style={[styles.iconWrap, { backgroundColor: iconFor(selectedItem?.type, colors).color + "22", borderColor: iconFor(selectedItem?.type, colors).color + "55" }]}>
+                <Feather name={iconFor(selectedItem?.type, colors).name} size={18} color={iconFor(selectedItem?.type, colors).color} />
+              </View>
+              <TouchableOpacity onPress={() => setSelectedItem(null)} style={styles.closeBtn}>
+                <Feather name="x" size={20} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>
+              {selectedItem?.title || "Notification"}
+            </Text>
+            <Text style={[styles.modalBody, { color: colors.mutedForeground }]}>
+              {selectedItem ? bodyOf(selectedItem) : ""}
+            </Text>
+            <Text style={[styles.modalTime, { color: colors.mutedForeground + "88" }]}>
+              {selectedItem ? formatStamp(timeOf(selectedItem)) : ""}
+            </Text>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (selectedItem) handleToggleRead(selectedItem);
+                }}
+                style={[styles.modalActionBtn, { borderColor: colors.teal }]}
+              >
+                <Feather name={isUnread(selectedItem as any) ? "check-circle" : "circle"} size={16} color={colors.teal} />
+                <Text style={[styles.modalActionText, { color: colors.teal }]}>
+                  {isUnread(selectedItem as any) ? "Mark as Read" : "Mark as Unread"}
+                </Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                onPress={() => setSelectedItem(null)}
+                style={[styles.modalCloseBtn, { backgroundColor: colors.teal }]}
+              >
+                <Text style={[styles.modalCloseText, { color: colors.isLight ? "#fff" : colors.navy }]}>
+                  Close
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 }
@@ -470,4 +575,66 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   primaryBtnText: { fontSize: 14, fontFamily: "Inter_700Bold" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.7)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  modalContent: {
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 24,
+    gap: 16,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  closeBtn: {
+    padding: 4,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontFamily: "Inter_700Bold",
+  },
+  modalBody: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontFamily: "Inter_400Regular",
+  },
+  modalTime: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+  },
+  modalFooter: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 8,
+  },
+  modalActionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  modalActionText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+  },
+  modalCloseBtn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 14,
+    paddingVertical: 12,
+  },
+  modalCloseText: {
+    fontSize: 14,
+    fontFamily: "Inter_700Bold",
+  },
 });

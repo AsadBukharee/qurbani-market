@@ -141,7 +141,7 @@ export function MediaUploader({
     if (item.type === "image" && Platform.OS !== "web") {
       updateItem(item.id, { status: "compressing", compressProgress: 0 });
 
-      // Simulate progress while compression runs (manipulateAsync has no progress callback)
+      // Simulate progress while compression runs
       let progressVal = 0;
       const progressTimer = setInterval(() => {
         progressVal = Math.min(progressVal + 12, 90);
@@ -149,20 +149,40 @@ export function MediaUploader({
       }, 150);
 
       try {
-        let format = ImageManipulator.SaveFormat.JPEG;
+        let format: ImageManipulator.SaveFormat = ImageManipulator.SaveFormat.JPEG;
         if (item.mimeType?.includes("png") || sourceUri.toLowerCase().endsWith(".png")) {
           format = ImageManipulator.SaveFormat.PNG;
         } else if (item.mimeType?.includes("webp") || sourceUri.toLowerCase().endsWith(".webp")) {
-          // @ts-ignore - WEBP might not be in the type defs for this version but supported by the native module
+          // @ts-ignore - WEBP may not be in type defs but is supported natively
           format = ImageManipulator.SaveFormat.WEBP || ImageManipulator.SaveFormat.JPEG;
         }
 
-        const result = await ImageManipulator.manipulateAsync(
-          sourceUri,
-          [{ resize: { width: 1200 } }],
-          { compress: 0.72, format }
-        );
-        compressedUri = result.uri;
+        let result: { uri: string } | null = null;
+        try {
+          // Use manipulateAsync if available (v13 and below, or v14 compat)
+          if (typeof (ImageManipulator as any).manipulateAsync === "function") {
+            result = await (ImageManipulator as any).manipulateAsync(
+              sourceUri,
+              [{ resize: { width: 1200 } }],
+              { compress: 0.72, format }
+            );
+          } else {
+            // Try v14 context-based API if it exists under a simpler path
+            const mod = (ImageManipulator as any).ImageManipulator || ImageManipulator;
+            if (typeof mod.manipulate === "function") {
+              const ctx = mod.manipulate(sourceUri);
+              ctx.resize({ width: 1200 });
+              const rendered = await ctx.renderAsync();
+              result = await rendered.saveAsync({ compress: 0.72, format });
+            }
+          }
+        } catch (compErr) {
+          console.warn("[MediaUploader] Compression error:", compErr);
+        }
+
+        if (result?.uri) {
+          compressedUri = result.uri;
+        }
       } catch (err) {
         console.warn("[MediaUploader] Image compression failed, using original:", err);
         compressedUri = sourceUri;
@@ -220,7 +240,7 @@ export function MediaUploader({
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: "all",
+      mediaTypes: [ImagePicker.MediaType.Images, ImagePicker.MediaType.Videos],
       allowsMultipleSelection: remainingSlots > 1,
       selectionLimit: Math.max(remainingSlots, 1),
       quality: 0.7,
@@ -237,7 +257,7 @@ export function MediaUploader({
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: "images",
+      mediaTypes: [ImagePicker.MediaType.Images],
       allowsEditing: true,
       quality: 0.7,
     });
@@ -252,7 +272,7 @@ export function MediaUploader({
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: "videos",
+      mediaTypes: [ImagePicker.MediaType.Videos],
       videoMaxDuration: 60,
       quality: 0.7,
     });
